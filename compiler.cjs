@@ -42,8 +42,19 @@ function compiler() {
   const version = versions(base)[0];
   return version ? path.join(base, "v" + version, exe) : null;
 }
+// An explicit local binary can replace the editor server only. Never
+// install a fork, select it via PATH, or use it for tasks/toolchains.
+function forkServer() {
+  const file = process.env.BLOOD_SHARIFHSN_LSP;
+  if (!file) return null;
+  if (path.isAbsolute(file) && executable(file)) return file;
+  console.error("Ignoring BLOOD_SHARIFHSN_LSP: expected an absolute executable path.");
+  return null;
+}
 function native() {
-  let bin = compiler();
+  const args = process.argv.slice(2);
+  const server = !args.length || (args.length === 1 && args[0] === "lsp");
+  let bin = (server && forkServer()) || compiler();
   if (
     !bin &&
     ["linux", "darwin"].includes(process.platform) &&
@@ -71,9 +82,9 @@ function native() {
     bin = compiler();
   }
   if (!bin) throw new Error("Install Blood or set BLOOD_EXECUTABLE");
-  const child = spawn(bin, process.argv.length > 2 ? process.argv.slice(2) : ["lsp"], { stdio: "inherit" });
+  const child = spawn(bin, args.length ? args : ["lsp"], { stdio: "inherit" });
   for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => child.kill(signal));
   child.on("exit", (code) => process.exit(code ?? 1));
 }
 if (require.main === module) native();
-module.exports = { compiler, versions };
+module.exports = { compiler, versions, forkServer };

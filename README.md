@@ -4,6 +4,28 @@ A companion language server for [Zed](https://github.com/shardmods/zed-blood), [
 
 Run it alongside `blood lsp`. Blood owns live compiler diagnostics, hover, definitions, symbols and folding. Editor Tools handles the features below. It uses full document synchronization and UTF-16 offsets.
 
+## Optional compiler-backed editing in 0.6
+
+The default is the official Blood compiler. To try [sharifhsn’s fork](https://github.com/sharifhsn/blood/tree/eb51787992f2a3802b2a2dc2713df56bf545bb61), set **BLOOD_SHARIFHSN_LSP** to the absolute path of a trusted local fork executable in the environment that starts the editor. Fully quit and reopen the editor. Leave `BLOOD_EXECUTABLE` pointing to the regular compiler. Unset `BLOOD_SHARIFHSN_LSP` and restart to switch back.
+
+Only the language server uses the fork. Builds, tests, debugging and toolchain commands keep their normal compiler. Nothing downloads the fork or changes project pins. An absent, relative or missing path leaves the default selection in place.
+
+On startup, Editor Tools briefly launches the selected server without opening a project to check its capabilities. The tested fork takes over completion, signature help, type hints, rename, references, highlighting, semantic tokens and live lint. Its completion list replaces the companion’s suggestions and snippets. Formatting, call hierarchy, type and implementation navigation, custom rewrites and tasks stay available. Compiler-backed rename can refuse edits while the workspace has errors. If the executable fails to start, unset the variable and restart.
+
+### Build the tested fork
+
+With official Blood 0.0.19 on PATH, use a separate checkout. On Linux, run these commands from a new parent directory.
+
+```sh
+git clone https://github.com/sharifhsn/blood.git blood-fork-src
+cd blood-fork-src
+git checkout --detach eb51787992f2a3802b2a2dc2713df56bf545bb61
+blood build --dev blood.drive.main -o "$PWD/blood-fork"
+export BLOOD_SHARIFHSN_LSP="$PWD/blood-fork"
+```
+
+Keep the checkout and launch the editor from that environment. To compare the two modes from the Blood Editor Tools checkout, run `python3 build.py` followed by `python3 compare_servers.py "$BLOOD_SHARIFHSN_LSP"`.
+
 ## Workspace editing in 0.5
 
 Rename supports simple locals and direct references to named top-level functions, constants, structs, enums, traits and aliases. It refreshes closed files and checks for name conflicts, shadowing and interpolation before returning edits. Review the diff before saving. This is a source index and cannot prove that every use resolves to the same declaration.

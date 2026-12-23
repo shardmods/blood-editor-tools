@@ -1,0 +1,37 @@
+name: Compare Blood language servers
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      BLOOD_AUTO_DOWNLOAD: '0'
+      FORK_REV: eb51787992f2a3802b2a2dc2713df56bf545bb61
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Test editor tools
+        run: |
+          python3 build.py
+          node --test tests/*.cjs
+      - name: Install official Blood 0.0.19
+        run: |
+          mkdir -p "$RUNNER_TEMP/official"
+          curl -fsSL --retry 3 https://github.com/anomalyco/blood/releases/download/v0.0.19/blood-0.0.19-linux-x86_64.tar.gz -o "$RUNNER_TEMP/blood.tgz"
+          echo "1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8  $RUNNER_TEMP/blood.tgz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/blood.tgz" -C "$RUNNER_TEMP/official"
+          echo "$RUNNER_TEMP/official" >> "$GITHUB_PATH"
+      - name: Build pinned compiler fork
+        run: |
+          blood --version
+          mkdir -p "$RUNNER_TEMP/fork"
+          cd "$RUNNER_TEMP/fork"
+          curl -fsSL --retry 3 "https://codeload.github.com/sharifhsn/blood/tar.gz/$FORK_REV" | tar xz --strip-components=1
+          blood build --dev blood.drive.main -o "$PWD/blood-fork"
+      - name: Compare both native servers with the companion
+        run: |
+          timeout 300 python3 -u compare_servers.py "$RUNNER_TEMP/fork/blood-fork"

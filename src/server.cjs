@@ -526,6 +526,54 @@ function calls(mask, items, limit) {
 }
 let snippets = false,
   root;
+// Each editor starts two independent clients. Ask the configured binary
+// about its capabilities without sending project data or opening files.
+function forkCapabilities() {
+  const bin = forkServer();
+  if (!bin) return {};
+  const frames = [
+    {
+      id: 1,
+      method: "initialize",
+      params: { processId: null, rootUri: null, capabilities: {} },
+    },
+    { method: "initialized", params: {} },
+    { id: 2, method: "shutdown", params: null },
+    { method: "exit" },
+  ].map((message) => {
+    const json = JSON.stringify({ jsonrpc: "2.0", ...message });
+    return "Content-Length: " + Buffer.byteLength(json) + "\r\n\r\n" + json;
+  });
+  const result = require("node:child_process").spawnSync(bin, ["lsp"], {
+    input: frames.join(""),
+    timeout: 5000,
+    maxBuffer: 1024 * 1024,
+    windowsHide: true,
+  });
+  let data = result.stdout;
+  while (data?.length) {
+    const end = data.indexOf("\r\n\r\n");
+    if (end < 0) break;
+    const size = Number(
+      data.toString("ascii", 0, end).match(/Content-Length:\s*(\d+)/i)?.[1],
+    );
+    if (!size || end + 4 + size > data.length) break;
+    try {
+      const reply = JSON.parse(data.toString("utf8", end + 4, end + 4 + size));
+      if (reply.id === 1 && reply.result?.capabilities)
+        return reply.result.capabilities;
+    } catch {
+      break;
+    }
+    data = data.subarray(end + 4 + size);
+  }
+  console.error(
+    "Could not read Blood fork capabilities. Keeping Editor Tools enabled.",
+  );
+  return {};
+}
+let forkLint = false,
+  forkFixes = false;
 function handle(method, p = {}) {
   if (method === "shutdown") {
     stopDebugger();
@@ -543,7 +591,14 @@ function handle(method, p = {}) {
     snippets =
       !!p.capabilities?.textDocument?.completion?.completionItem
         ?.snippetSupport;
-    return {
+    const native = forkCapabilities();
+    forkLint = Boolean(
+      native.referencesProvider &&
+        native.completionProvider &&
+        native.inlayHintProvider,
+    );
+    forkFixes = Boolean(native.codeActionProvider);
+    const response = {
       capabilities: {
         textDocumentSync: { openClose: true, change: 1, save: true },
         semanticTokensProvider: {
@@ -576,6 +631,23 @@ function handle(method, p = {}) {
         documentRangeFormattingProvider: true,
       },
     };
+    if (forkLint) response.capabilities.textDocumentSync.save = false;
+    {
+      // The pinned fork provides these features from checked compiler data.
+      // In particular, never offer an unchecked second edit after a refusal.
+      for (const key of [
+        "semanticTokensProvider",
+        "referencesProvider",
+        "documentHighlightProvider",
+        "renameProvider",
+        "completionProvider",
+        "signatureHelpProvider",
+        "inlayHintProvider",
+      ]) {
+        if (native[key]) delete response.capabilities[key];
+      }
+    }
+    return response;
   }
   if (method === "initialized") {
     loadLibrary();
@@ -592,9 +664,10 @@ function handle(method, p = {}) {
   )
     return hierarchy(method, p);
   const uri = p.textDocument?.uri;
-  if (method === "textDocument/didSave") return onSave(uri);
+  if (method === "textDocument/didSave")
+    return forkLint ? undefined : onSave(uri);
   if (method === "textDocument/didChange" || method === "textDocument/didClose")
-    clearLint(uri);
+    if (!forkLint) clearLint(uri);
   if (method === "textDocument/didOpen")
     return update(uri, p.textDocument.text);
   if (method === "textDocument/didChange")
@@ -634,7 +707,7 @@ function handle(method, p = {}) {
         },
       });
     result.push(...actionsFor(doc, uri, p, file));
-    for (const edit of fixes(doc, p.range))
+    for (const edit of forkFixes ? [] : fixes(doc, p.range))
       result.push({
         title: "Remove obsolete mut from let",
         kind: "quickfix",
