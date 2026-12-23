@@ -243,6 +243,11 @@ function update(uri, text, open = true) {
   const { mask, regions, valid } = scan(text);
   const items = symbols(mask);
   const file = analyze(uri, text, mask, valid);
+  file.source = text;
+  file.interpolations = regions
+    .filter(([a]) => text[a] === '"')
+    .map(([a, b]) => text.slice(a, b))
+    .filter((s) => s.includes("$"));
   files.set(uri, file);
   symbolsByName = null;
   for (const d of file.declarations) {
@@ -317,7 +322,9 @@ function readLibrary(source) {
   for (const line of source.split("\n")) {
     const m = line
       .replace(/ default [\w.]+\./, ".")
-      .match(/^(fn|struct|enum|trait|service|type|const) (std(?:\.\w+)+)/);
+      .match(
+        /^(fn|struct|enum|trait|service|layer|type|const) (std(?:\.\w+)+)/,
+      );
     if (!m) continue;
     const names = m[2].split("."),
       label = names.pop(),
@@ -410,6 +417,8 @@ function complete(doc, at, items, snippets, file) {
       documentation: item.documentation,
     });
   }
+  if (!match && contextual(before, items, add, snippets, file))
+    return [...found.values()].slice(0, 250);
   if (match) {
     const name = match[1];
     let receiver = name;
@@ -417,10 +426,11 @@ function complete(doc, at, items, snippets, file) {
       (l) => l.simple && l.name === name && l.at < at && l.fn.end > at,
     );
     if (binding) receiver = inferred(file, binding)?.split(".").pop() || name;
-    for (const m of before.matchAll(
-      /\b(\w+)\s*(?::\s*(?:view\s+)?|=\s*)([A-Z]\w*)/g,
-    ))
-      if (m[1] === name) receiver = m[2];
+    if (!binding)
+      for (const m of before.matchAll(
+        /\b(\w+)\s*(?::\s*(?:view\s+)?|=\s*)([A-Z]\w*)/g,
+      ))
+        if (m[1] === name) receiver = m[2];
     for (const item of items) {
       if (item.owner === receiver || (!item.owner && item.ns === name))
         add(item);
@@ -548,8 +558,8 @@ function handle(method, p = {}) {
         callHierarchyProvider: true,
         codeActionProvider: {
           codeActionKinds: actions
-            ? ["quickfix", "source.blood", "refactor.blood"]
-            : ["quickfix", "refactor.blood"],
+            ? ["quickfix", "source.blood", "refactor.blood", "refactor.rewrite"]
+            : ["quickfix", "refactor.blood", "refactor.rewrite"],
         },
         ...(actions
           ? {
@@ -559,7 +569,7 @@ function handle(method, p = {}) {
         executeCommandProvider: {
           commands: actions ? ["blood.task", "blood.debug"] : ["blood.debug"],
         },
-        completionProvider: { triggerCharacters: ["."] },
+        completionProvider: { triggerCharacters: [".", "@", ":", "{"] },
         signatureHelpProvider: { triggerCharacters: ["(", ","] },
         inlayHintProvider: true,
         documentFormattingProvider: true,
@@ -623,12 +633,19 @@ function handle(method, p = {}) {
           arguments: [uri, p.range.start.line + 1],
         },
       });
+    result.push(...actionsFor(doc, uri, p, file));
     for (const edit of fixes(doc, p.range))
       result.push({
         title: "Remove obsolete mut from let",
         kind: "quickfix",
         edit: { changes: { [uri]: [edit] } },
       });
+    // LSP4IJ requests rewrites separately from diagnostic quick fixes.
+    if (only?.includes("refactor.rewrite") && !only.includes("quickfix")) {
+      for (const action of result)
+        if (action.kind === "quickfix") action.kind = "refactor.rewrite";
+    }
+    result.sort((a, b) => Number(!a.edit) - Number(!b.edit));
     return result.filter(
       (a) =>
         !only || only.some((k) => a.kind === k || a.kind.startsWith(k + ".")),

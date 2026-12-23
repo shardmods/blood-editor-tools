@@ -5,7 +5,7 @@ import sys
 
 base = Path(__file__).parent.resolve()
 src = base / 'src'
-modules = '\n'.join((src / f'{name}.cjs').read_text() for name in ('navigation', 'diagnostics', 'debug'))
+modules = '\n'.join((src / f'{name}.cjs').read_text() for name in ('navigation', 'diagnostics', 'debug', 'editing'))
 server = (src / 'server.cjs').read_text().replace('// MODULES', modules)
 for editor in ['standalone', *sys.argv[1:]]:
     if editor not in ('standalone', 'zed', 'jetbrains', 'sublime'):

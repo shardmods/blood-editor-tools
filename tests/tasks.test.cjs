@@ -39,7 +39,10 @@ test("only real declarations get run buttons and exact tests are file scoped", a
       () => null,
       () => {},
     );
-  assert.equal(await run(lenses[2].command), "test\n./a b.blood\n-k\nmath\n--exact");
+  assert.equal(
+    await run(lenses[2].command),
+    "test\n./a b.blood\n-k\nmath\n--exact",
+  );
   await assert.rejects(
     run({ command: "blood.task", arguments: [uri, "exact", "fake name"] }),
     /changed/,
@@ -59,4 +62,34 @@ test("symbol actions use namespace and ignore comments", () => {
     }).map((a) => a.title);
   assert.ok(titles(1).includes("Callers of shop.total"));
   assert.ok(!titles(2).some((t) => t.startsWith("Callers")));
+});
+test("run and build use the owning package inside a workspace", async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "blood-package-"));
+  const old = process.env.BLOOD_EXECUTABLE;
+  t.after(() => {
+    rmSync(dir, { recursive: true, force: true });
+    if (old === undefined) delete process.env.BLOOD_EXECUTABLE;
+    else process.env.BLOOD_EXECUTABLE = old;
+  });
+  const pkg = path.join(dir, "pkg");
+  require("node:fs").mkdirSync(pkg);
+  writeFileSync(path.join(pkg, "package.blood"), "");
+  const file = path.join(pkg, "main.blood");
+  const text = "pub fn main() -> u8 { 0 }";
+  writeFileSync(file, text);
+  const uri = pathToFileURL(file).href;
+  const bin = path.join(dir, "blood");
+  writeFileSync(bin, "#!/bin/sh\npwd\n", { mode: 0o755 });
+  process.env.BLOOD_EXECUTABLE = bin;
+  for (const name of ["Run project", "Build"])
+    assert.equal(
+      await execute(
+        { command: "blood.task", arguments: [uri, name] },
+        new Map([[uri, { text, mask: text }]]),
+        pathToFileURL(dir).href,
+        () => null,
+        () => {},
+      ),
+      pkg,
+    );
 });

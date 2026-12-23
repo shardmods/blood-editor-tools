@@ -148,7 +148,7 @@ function analyze(uri, text, mask, valid) {
     local.simple =
       same.length === 1 &&
       !nested &&
-      !/\b(?:for|match|catch)\b|=>|\||\blet\s+(?![A-Za-z_]\w*\s*(?::[^=\n]+)?=)/.test(
+      !/\b(?:for|match|catch)\b|=>|\||\blet\s+(?!(?:mut\s+)?[A-Za-z_]\w*\s*(?::[^=\n]+)?=)/.test(
         body,
       );
   }
@@ -318,6 +318,8 @@ function navigate(method, p, doc, f, at) {
         .map((i) => ({ uri: file.uri, range: i.range })),
     );
   }
+  if (!l && ["prepareRename", "rename"].includes(method))
+    return globalRename(method, p, f, u, d);
   const refs = [];
   if (l) {
     for (const x of f.uses)
