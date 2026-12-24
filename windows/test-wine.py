@@ -4,6 +4,7 @@ import os
 import runpy
 import signal
 import shlex
+import subprocess
 import sys
 import tempfile
 
@@ -11,6 +12,17 @@ import tempfile
 arm = signal.alarm
 signal.alarm = lambda seconds: arm(seconds * 10)
 
+# The protocol suite also gives the official compiler a separate lint deadline.
+native_run = subprocess.run
+
+
+def wine_run(*args, **kwargs):
+    if kwargs.get("timeout") is not None:
+        kwargs["timeout"] *= 10
+    return native_run(*args, **kwargs)
+
+
+subprocess.run = wine_run
 root = Path.cwd()
 scripts = root / "src/scripts"
 sys.path.insert(0, str(scripts))
