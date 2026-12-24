@@ -1,0 +1,227 @@
+diff --git a/compiler/lsp/index.blood b/compiler/lsp/index.blood
+index a9bdbe3..b525722 100644
+--- a/compiler/lsp/index.blood
++++ b/compiler/lsp/index.blood
+@@ -423,5 +423,6 @@ pub fn DocSnapshot.lookup(snap: DocSnapshot, byte_offset: u64) -> Option<LookupH
+ /// Maps `live_offset` from an edited `live_text` back to `snap.text` using common prefix/suffix
+-/// bytes, then looks up the innermost symbol in `snap.index`.
++/// bytes, then looks up the innermost symbol in `snap.index`. Returns `.None` when `live_offset`
++/// falls inside a non-empty edited span (or at EOF after a trailing edit).
+ pub fn DocSnapshot.lookup_mapped(snap: DocSnapshot, live_text: str, live_offset: u64) -> Option<LookupHit> {
+-    let mapped: u64 = map_offset_to_old(snap.text, live_text, live_offset)
++    let mapped = map_unchanged_offset_to_old(snap.text, live_text, live_offset) ?? return .None
+     snap.index.lookup(mapped)
+diff --git a/compiler/lsp/index_tests.blood b/compiler/lsp/index_tests.blood
+index 783f4b2..548156b 100644
+--- a/compiler/lsp/index_tests.blood
++++ b/compiler/lsp/index_tests.blood
+@@ -596 +596,97 @@ test "lsp index: ByteSpan.from_item_rel matches post-prefix SourceMap.expr_spans
+ }
++
++test "lsp index: lookup_mapped returns None inside edited spans (#3314)" {
++    let old_src = "pub fn main() { 1 }\npub fn extra(w: u64) { w }"
++    let old_len = old_src.len()
++    let docs = OpenDocs.new()
++    docs.open("file:///workspace/h.blood", "blood", 1, old_src)
++    let .Some(doc) = docs.get_cloned("file:///workspace/h.blood") else { assert false; return }
++    let idx = FileIndex.build([
++        lsp_idx_test_def(1, 0, 19, 7, 11, []),
++        lsp_idx_test_def(2, 20, old_len, 27, 32, []),
++    ])
++    let snaps = SnapshotStore.new()
++    snaps.record_doc(doc, idx)
++    let .Some(snap) = snaps.get_cloned("file:///workspace/h.blood") else { assert false; return }
++    let main_hit = LookupHit { def_index: 1, expr_id: .None, span: ByteSpan { lo: 0, hi: 19 } }
++    let extra_hit = LookupHit { def_index: 2, expr_id: .None, span: ByteSpan { lo: 20, hi: old_len } }
++
++    // Appended broken function: offsets in appended text and at new EOF return None,
++    // while unchanged definitions still resolve.
++    let appended = "pub fn main() { 1 }\npub fn extra(w: u64) { w }\npub fn get_or2(v: Vecc) { v.get(0) }"
++    assert snap.lookup_mapped(appended, 7) == .Some(main_hit)
++    assert snap.lookup_mapped(appended, old_len - 1) == .Some(extra_hit)
++    assert snap.lookup_mapped(appended, old_len) is .None
++    assert snap.lookup_mapped(appended, old_len + 10) is .None
++    assert snap.lookup_mapped(appended, appended.len() - 5) is .None
++    assert snap.lookup_mapped(appended, appended.len()) is .None
++
++    // Replaced function sharing the "pub fn " prefix: inside the new name and body returns
++    // None instead of `extra`, while `main` stays mapped.
++    let replaced = "pub fn main() { 1 }\npub fn get_or2(v: Vecc) { v.get(0) }"
++    assert snap.lookup_mapped(replaced, 7) == .Some(main_hit)
++    assert snap.lookup_mapped(replaced, 27) is .None
++    assert snap.lookup_mapped(replaced, 48) is .None
++
++    // Mid-document insertion: inside inserted text returns None; surviving suffix still resolves.
++    let inserted = "pub fn main() { let x = 1 }\npub fn extra(w: u64) { w }"
++    assert snap.lookup_mapped(inserted, 15) == .Some(main_hit)
++    assert snap.lookup_mapped(inserted, 16) is .None
++    assert snap.lookup_mapped(inserted, 23) is .None
++    assert snap.lookup_mapped(inserted, 24) == .Some(main_hit)
++    assert snap.lookup_mapped(inserted, 35) == .Some(extra_hit)
++
++    // Pure trailing deletion keeps the surviving EOF boundary mapped (pref == suff_start).
++    let truncated = "pub fn main() { 1 }"
++    assert snap.lookup_mapped(truncated, truncated.len()) == .Some(main_hit)
++
++    // Multi-byte UTF-8 replacement sharing a leading byte ("é" vs "ê") or trailing byte ("é" vs "ĩ"),
++    // plus insertion before a scalar sharing the same leading byte ("café" -> "cafêé").
++    let u_old = "café"
++    let u_len = u_old.len()
++    let u_docs = OpenDocs.new()
++    u_docs.open("file:///workspace/u.blood", "blood", 1, u_old)
++    let .Some(u_doc) = u_docs.get_cloned("file:///workspace/u.blood") else { assert false; return }
++    let u_snaps = SnapshotStore.new()
++    u_snaps.record_doc(u_doc, FileIndex.build([
++        lsp_idx_test_def(1, 0, u_len, 0, u_len, [
++            IndexedExpr { expr_id: 10, span: ByteSpan { lo: 0, hi: 3 } },
++            IndexedExpr { expr_id: 11, span: ByteSpan { lo: 3, hi: u_len } },
++        ]),
++    ]))
++    let .Some(u_snap) = u_snaps.get_cloned("file:///workspace/u.blood") else { assert false; return }
++    let caf_hit = LookupHit { def_index: 1, expr_id: .Some(10), span: ByteSpan { lo: 0, hi: 3 } }
++    let e_hit = LookupHit { def_index: 1, expr_id: .Some(11), span: ByteSpan { lo: 3, hi: u_len } }
++    assert u_snap.lookup_mapped("cafê", 2) == .Some(caf_hit)
++    assert u_snap.lookup_mapped("cafê", 3) is .None
++    assert u_snap.lookup_mapped("cafê", 4) is .None
++    assert u_snap.lookup_mapped("cafê", 5) is .None
++    assert u_snap.lookup_mapped("cafĩ", 2) == .Some(caf_hit)
++    assert u_snap.lookup_mapped("cafĩ", 3) is .None
++    assert u_snap.lookup_mapped("cafĩ", 4) is .None
++    assert u_snap.lookup_mapped("cafĩ", 5) is .None
++    // Inserting "ê" (0xC3 0xAA) before "é" (0xC3 0xA9): "ê" is edited, surviving "é" and EOF still map.
++    assert u_snap.lookup_mapped("cafêé", 2) == .Some(caf_hit)
++    assert u_snap.lookup_mapped("cafêé", 3) is .None
++    assert u_snap.lookup_mapped("cafêé", 4) is .None
++    assert u_snap.lookup_mapped("cafêé", 5) == .Some(e_hit)
++    assert u_snap.lookup_mapped("cafêé", 7) == .Some(e_hit)
++
++    // Reverse deletion ("cafêé" -> "café"): deleting "ê" maps the surviving "é" at byte 3 to old byte 5.
++    let d_old = "cafêé"
++    let d_len = d_old.len()
++    let d_docs = OpenDocs.new()
++    d_docs.open("file:///workspace/d.blood", "blood", 1, d_old)
++    let .Some(d_doc) = d_docs.get_cloned("file:///workspace/d.blood") else { assert false; return }
++    let d_snaps = SnapshotStore.new()
++    d_snaps.record_doc(d_doc, FileIndex.build([
++        lsp_idx_test_def(1, 0, d_len, 0, d_len, [
++            IndexedExpr { expr_id: 20, span: ByteSpan { lo: 3, hi: 5 } },
++            IndexedExpr { expr_id: 21, span: ByteSpan { lo: 5, hi: d_len } },
++        ]),
++    ]))
++    let .Some(d_snap) = d_snaps.get_cloned("file:///workspace/d.blood") else { assert false; return }
++    let tail_e_hit = LookupHit { def_index: 1, expr_id: .Some(21), span: ByteSpan { lo: 5, hi: d_len } }
++    assert d_snap.lookup_mapped("café", 3) == .Some(tail_e_hit)
++    assert d_snap.lookup_mapped("café", 5) == .Some(tail_e_hit)
++}
+diff --git a/compiler/lsp/lsp_tests.blood b/compiler/lsp/lsp_tests.blood
+index f3f1019..3c9fcec 100644
+--- a/compiler/lsp/lsp_tests.blood
++++ b/compiler/lsp/lsp_tests.blood
+@@ -2036 +2036,8 @@ test "editor requests negotiate the legend and reject cancelled or malformed edi
+ }
++test "lsp uri: uri_to_rel_path_in preserves literal backslashes on POSIX" {
++    assert uri_to_rel_path_in("file:///workspace/a%5Cb.blood", "/workspace", .Posix)? == .Some("a\\b.blood")
++    assert uri_to_rel_path_in("file:///workspace/..%5Cnote.blood", "/workspace", .Posix)? == .Some("..\\note.blood")
++    assert uri_to_rel_path_in("file:///other/b.blood", "/workspace", .Posix)? is .None
++    assert uri_to_rel_path_in("file:///C:/workspace/a/b.blood", "C:\\workspace", .Windows)? == .Some("a/b.blood")
++    assert uri_to_rel_path_in("file:///C:/other/b.blood", "C:\\workspace", .Windows)? is .None
++}
+diff --git a/compiler/lsp/text.blood b/compiler/lsp/text.blood
+index 9f555c1..4415f9c 100644
+--- a/compiler/lsp/text.blood
++++ b/compiler/lsp/text.blood
+@@ -306,3 +306,3 @@ priv fn abs_to_rel_in(abs: str, norm_root: str, flavor: std.path.PathFlavor) ->
+     }
+-    let slashed: str = replace_backslashes(move rel)
++    let slashed = if flavor is .Windows { replace_backslashes(move rel) } else { move rel }
+     if slashed == ".." || slashed.starts_with("../") {
+@@ -536,23 +536,12 @@ pub fn OpenDocs.rel_overlays_in(store: OpenDocs, root: str, flavor: std.path.Pat
+ pub fn map_offset_to_old(old_text: str, new_text: str, new_offset: u64) -> u64 {
+-    let old_len: u64 = old_text.len()
+-    let new_len: u64 = new_text.len()
+-    let off: u64 = if new_offset > new_len { new_len } else { new_offset }
+-    let min_len: u64 = if old_len < new_len { old_len } else { new_len }
+-    let pref: u64 = 0u64
+-    while pref < min_len && old_text.byte(pref) == new_text.byte(pref) {
+-        pref += 1u64
+-    }
+-    let rem_old: u64 = old_len - pref
+-    let rem_new: u64 = new_len - pref
+-    let max_suff: u64 = if rem_old < rem_new { rem_old } else { rem_new }
+-    let suff: u64 = 0u64
+-    while suff < max_suff && old_text.byte(old_len - 1u64 - suff) == new_text.byte(new_len - 1u64 - suff) {
+-        suff += 1u64
+-    }
+-    let suff_start: u64 = new_len - suff
+-    let raw: u64 = if off < pref {
++    let old_len = old_text.len()
++    let new_len = new_text.len()
++    let off = if new_offset > new_len { new_len } else { new_offset }
++    let pref = common_prefix_len(old_text, new_text)
++    let suff = common_suffix_len(old_text, new_text, pref)
++    let suff_start = new_len - suff
++    let raw = if off < pref {
+         off
+-    } else if off >= suff_start && (suff > 0u64 || off > pref) {
+-        let from_end: u64 = new_len - off
+-        old_len - from_end
++    } else if off >= suff_start && (suff > 0 || off > pref) {
++        old_len - (new_len - off)
+     } else {
+@@ -562 +551,56 @@ pub fn map_offset_to_old(old_text: str, new_text: str, new_offset: u64) -> u64 {
+ }
++
++/// Returns the longest common byte prefix length of `old_text` and `new_text`.
++priv fn common_prefix_len(old_text: str, new_text: str) -> u64 {
++    let old_len = old_text.len()
++    let new_len = new_text.len()
++    let min_len = if old_len < new_len { old_len } else { new_len }
++    let pref = 0u64
++    while pref < min_len && old_text.byte(pref) == new_text.byte(pref) {
++        pref += 1
++    }
++    pref
++}
++
++/// Returns the longest common byte suffix length of `old_text` and `new_text` that does not
++/// overlap the first `prefix_len` bytes of either string.
++priv fn common_suffix_len(old_text: str, new_text: str, prefix_len: u64) -> u64 {
++    let old_len = old_text.len()
++    let new_len = new_text.len()
++    let rem_old = old_len - prefix_len
++    let rem_new = new_len - prefix_len
++    let max_suff = if rem_old < rem_new { rem_old } else { rem_new }
++    let suff = 0u64
++    while suff < max_suff && old_text.byte(old_len - 1 - suff) == new_text.byte(new_len - 1 - suff) {
++        suff += 1
++    }
++    suff
++}
++
++/// Maps `new_offset` in `new_text` back to `old_text` only when it falls in the unchanged prefix
++/// or suffix, returning `.None` inside a non-empty edited span (including EOF after a trailing
++/// edit so appended text does not boundary-touch the previous final definition).
++///
++/// The prefix is floored to a UTF-8 scalar boundary before scanning the suffix, and the suffix
++/// start is trimmed to a UTF-8 scalar boundary, so multi-byte scalars sharing leading or trailing
++/// bytes neither mask a surviving suffix scalar nor leak as unchanged.
++priv fn map_unchanged_offset_to_old(old_text: str, new_text: str, new_offset: u64) -> Option<u64> {
++    let old_len = old_text.len()
++    let new_len = new_text.len()
++    let off = if new_offset > new_len { new_len } else { new_offset }
++    let pref = old_text.floor_char_boundary(common_prefix_len(old_text, new_text))
++    let suff = common_suffix_len(old_text, new_text, pref)
++    // Both texts share the byte at `len - suff`, so one UTF-8 boundary check covers both.
++    while suff > 0 && !new_text.is_char_boundary(new_len - suff) {
++        suff -= 1
++    }
++    let suff_start = new_len - suff
++    if off < pref {
++        return .Some(old_text.floor_char_boundary(off))
++    }
++    if off >= suff_start && (suff > 0 || pref == suff_start) {
++        let raw = if suff > 0 { old_len - (new_len - off) } else { pref }
++        return .Some(old_text.floor_char_boundary(raw))
++    }
++    .None
++}

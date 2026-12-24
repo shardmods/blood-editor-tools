@@ -8,11 +8,12 @@ cp seed/THIRD-PARTY-NOTICES.md out/BLOOD-NOTICES.md
 cp llvm/LICENSE.TXT out/LLVM-LICENSE.txt
 cp llvm/x86_64-w64-mingw32/share/mingw32/COPYING.MinGW-w64*.txt out/
 cat >out/README.txt <<'INFO'
-Community build by shardmods for Windows x64, based on Blood Analyzer 0.1.2
-https://github.com/sharifhsn/blood-analyzer/tree/37b9de5069ade83b196ebab8598d2e1ffe668f99
-Blood compiler and standard library 0.0.21
-https://github.com/anomalyco/blood/tree/37743b769c9addf5c6ed0357caede6d6e8979992
+Community build by shardmods for Windows x64, based on Blood Analyzer 0.1.3
+https://github.com/sharifhsn/blood-analyzer/tree/22e56796c091d07e4aee04ffdbd144d7858b01ed
+Blood compiler and standard library 0.0.22
+https://github.com/anomalyco/blood/tree/0d07ddcf89721ce27cff19f8a346029fc0f28937
 
+Includes Blood LSP fixes #3642 and #3757. See windows/lsp.patch in the build sources.
 Extract the entire ZIP. Keep std-store next to blood-analyzer.exe.
 Start with "blood-analyzer.exe lsp" over stdio. Use official Blood for builds.
 Source and issues: https://github.com/shardmods/blood-editor-tools
