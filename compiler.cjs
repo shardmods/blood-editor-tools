@@ -54,6 +54,17 @@ function compiler() {
   const version = versions(base)[0];
   return version ? path.join(base, "v" + version, exe) : null;
 }
+function serverEnv(bin) {
+  if (
+    process.platform !== "win32" ||
+    bin !== (analyzer && path.join(analyzer.dir, analyzer.binary))
+  )
+    return process.env;
+  return {
+    ...process.env,
+    BLOOD_STD_STORE: path.join(analyzer.dir, "std-store"),
+  };
+}
 function forkServer() {
   warning = undefined;
   managedAnalyzer = false;
@@ -63,6 +74,7 @@ function forkServer() {
   try {
     const bin = downloads.install(analyzer);
     const probe = spawnSync(bin, ["--version"], {
+      env: serverEnv(bin),
       timeout: 5000,
       windowsHide: true,
     });
@@ -123,6 +135,7 @@ function native() {
   if (!bin) throw new Error("Install Blood or set BLOOD_EXECUTABLE");
   const hints = managedAnalyzer && process.env.BLOOD_OWNERSHIP_HINTS !== "0";
   const child = spawn(bin, args.length ? args : ["lsp"], {
+    env: fork ? serverEnv(fork) : process.env,
     stdio: hints ? ["pipe", "pipe", "inherit"] : "inherit",
   });
   if (hints) require("./hints.cjs").bridge(child);
@@ -131,4 +144,4 @@ function native() {
   child.on("close", (code) => process.exit(code ?? 1));
 }
 if (require.main === module || typeof require.main === "undefined") native();
-module.exports = { compiler, versions, forkServer, status };
+module.exports = { compiler, versions, forkServer, serverEnv, status };

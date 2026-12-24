@@ -49,7 +49,15 @@ if (
   const { release, verify, install, ready } = require("../downloads.cjs");
   const { summarize } = require("../hints.cjs");
   test("release selection, hashes, offline caching and incomplete installs", (t) => {
-    assert.equal(release("win32-x64"), null);
+    const win = release("win32-x64");
+    assert.equal(win.binary, "blood-analyzer.exe");
+    assert.match(
+      win.url,
+      /^https:\/\/github\.com\/shardmods\/blood-editor-tools\/releases\/download\/.+\.zip$/,
+    );
+    assert.match(win.hash, /^[0-9a-f]{64}$/);
+    assert.notEqual(win.dir, release("win32-x64", true).dir);
+    assert.equal(release("win32-arm64"), null);
     assert.equal(release("linux-arm64"), null);
     assert.equal(release("win32-x64", true).binary, "bin/blood.exe");
     assert.equal(release("darwin-arm64").hash.length, 64);

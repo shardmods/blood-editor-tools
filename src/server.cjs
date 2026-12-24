@@ -624,6 +624,7 @@ function forkCapabilities() {
   });
   const result = require("node:child_process").spawnSync(bin, ["lsp"], {
     input: frames.join(""),
+    env: serverEnv(bin),
     timeout: 5000,
     maxBuffer: 1024 * 1024,
     windowsHide: true,

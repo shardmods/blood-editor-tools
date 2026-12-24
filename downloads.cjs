@@ -15,6 +15,14 @@ const hashes = {
     "ece561cba7e403962b794c18a97057dcc3b27828a582c0c42405b3f896956fab",
 };
 function release(platform, official = false) {
+  if (!official && platform === "win32-x64")
+    return {
+      url: "https://github.com/shardmods/blood-editor-tools/releases/download/analyzer-0.1.2-win.1/blood-analyzer-win32-x64.zip",
+      hash: "7fe3e7e5bfac71a679ae5cf7720984e3161861e7a789842255ac443a7bdb6519",
+      dir: path.join(base, "analyzer", "win64-0.1.2-1"),
+      binary: "blood-analyzer.exe",
+      store: "std-store/sysroot.k2",
+    };
   if (official && platform === "win32-x64")
     return {
       url: `https://github.com/anomalyco/blood/releases/download/v${compilerVersion}/blood-${compilerVersion}-windows-x86_64.zip`,
@@ -63,6 +71,9 @@ function offline() {
   );
 }
 function run(command, args) {
+  // Windows searches the current project before PATH for bare executables.
+  if (process.platform === "win32")
+    command = path.join(process.env.SystemRoot, "System32", command + ".exe");
   const result = spawnSync(command, args, {
     timeout: 150000,
     windowsHide: true,

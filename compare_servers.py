@@ -46,6 +46,7 @@ class Server:
         if self.proc.poll() is None:
             self.send("shutdown", None)
             self.send("exit", None, True)
+            self.proc.stdin.close()
             self.proc.wait(timeout=10)
 
 

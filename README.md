@@ -8,12 +8,12 @@ Run it alongside `blood lsp`. Blood owns live compiler diagnostics, hover, defin
 
 Official Blood remains the default. Set `BLOOD_ANALYZER=1` for both Node processes or launch both with `--analyzer`. Run `python3 compare_servers.py` with official Blood on PATH to exercise both modes, including live ownership hints.
 
-On Linux x64 and Apple Silicon, the first launch downloads [Blood Analyzer 0.1.2](https://github.com/sharifhsn/blood-analyzer/releases/tag/v0.1.2) with its matching standard library using curl and tar. The launcher checks the pinned SHA-256 before extraction. All three editors reuse the same versioned cache. Updates install automatically when an extension ships a newer pin. Offline mode (`BLOOD_OFFLINE=1`) and `BLOOD_AUTO_DOWNLOAD=0` allow cached copies only. Unsupported platforms and failed downloads fall back to official Blood. After a failed download, wait 30 seconds before restarting the servers to retry.
+On Linux x64, Apple Silicon and Windows x64, the first launch downloads [Blood Analyzer 0.1.2](https://github.com/sharifhsn/blood-analyzer/releases/tag/v0.1.2) with its matching standard library using curl and tar. The launcher checks the pinned SHA-256 before extraction. All three editors reuse the same versioned cache. Updates install automatically when an extension ships a newer pin. Offline mode (`BLOOD_OFFLINE=1`) and `BLOOD_AUTO_DOWNLOAD=0` allow cached copies only. Unsupported platforms and failed downloads fall back to official Blood. After a failed download, wait 30 seconds before restarting the servers to retry.
 
 - Hover over a function to inspect possible reads, mutations and returned borrows. Analyzer also adds inline summaries for up to 24 functions per inlay request. Set `BLOOD_OWNERSHIP_HINTS=0` to keep just the native hints. Missing data does not imply a function is pure.
 - Analyzer targets Blood 0.0.21. Editor Tools warns if the root manifest pins another version. Builds, tests and debugging still use official Blood. No project pins are changed.
 - Both modes defer workspace indexing until needed. Workspace symbol search adds fuzzy matches such as `mard` for `mark_all_read`. Open buffers take precedence over disk.
-- Windows x64 can download the experimental official Blood 0.0.21 ZIP using system curl and tar. Analyzer has no Windows package.
+- Windows x64 uses the [shardmods community build](https://github.com/shardmods/blood-editor-tools/releases/tag/analyzer-0.1.2-win.1) of Analyzer and its own standard library. The [build instructions](https://github.com/shardmods/blood-editor-tools/tree/main/windows) include source revisions and Wine tests. The official compiler stays separate. Windows needs system curl and tar. Linux and macOS continue to download upstream builds.
 
 For a local server, set `BLOOD_SHARIFHSN_LSP` to an absolute executable path. It overrides the toggle. Unset it and restart to resume normal selection. Leave `BLOOD_EXECUTABLE` pointing to official Blood.
 
