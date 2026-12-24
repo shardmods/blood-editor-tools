@@ -1,4 +1,4 @@
-"""Live stdio contract test with Blood 0.0.19 and GDB on Linux."""
+"""Live stdio contract test with Blood 0.0.22 and GDB on Linux."""
 from pathlib import Path
 import subprocess, json, tempfile, sys, time
 

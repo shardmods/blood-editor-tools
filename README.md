@@ -8,12 +8,12 @@ Run it alongside `blood lsp`. Blood owns live compiler diagnostics, hover, defin
 
 Official Blood remains the default. Set `BLOOD_ANALYZER=1` for both Node processes or launch both with `--analyzer`. Run `python3 compare_servers.py` with official Blood on PATH to exercise both modes, including live ownership hints.
 
-On Linux x64, Apple Silicon and Windows x64, the first launch downloads [Blood Analyzer 0.1.2](https://github.com/sharifhsn/blood-analyzer/releases/tag/v0.1.2) with its matching standard library using curl and tar. The launcher checks the pinned SHA-256 before extraction. All three editors reuse the same versioned cache. Updates install automatically when an extension ships a newer pin. Offline mode (`BLOOD_OFFLINE=1`) and `BLOOD_AUTO_DOWNLOAD=0` allow cached copies only. Unsupported platforms and failed downloads fall back to official Blood. After a failed download, wait 30 seconds before restarting the servers to retry.
+On Linux x64, Apple Silicon and Windows x64, the first launch downloads [Blood Analyzer 0.1.3](https://github.com/sharifhsn/blood-analyzer/releases/tag/v0.1.3) with its matching standard library using curl and tar. The launcher checks the pinned SHA-256 before extraction. All three editors reuse the same versioned cache. Updates install automatically when an extension ships a newer pin. Offline mode (`BLOOD_OFFLINE=1`) and `BLOOD_AUTO_DOWNLOAD=0` allow cached copies only. Unsupported platforms and failed downloads fall back to official Blood. After a failed download, wait 30 seconds before restarting the servers to retry.
 
 - Hover over a function to inspect possible reads, mutations and returned borrows. Analyzer also adds inline summaries for up to 24 functions per inlay request. Set `BLOOD_OWNERSHIP_HINTS=0` to keep just the native hints. Missing data does not imply a function is pure.
-- Analyzer targets Blood 0.0.21. Editor Tools warns if the root manifest pins another version. Builds, tests and debugging still use official Blood. No project pins are changed.
+- Analyzer targets Blood 0.0.22. Editor Tools warns if the root manifest pins another version. Builds, tests and debugging still use official Blood. No project pins are changed.
 - Both modes defer workspace indexing until needed. Workspace symbol search adds fuzzy matches such as `mard` for `mark_all_read`. Open buffers take precedence over disk.
-- Windows x64 uses the [shardmods community build](https://github.com/shardmods/blood-editor-tools/releases/tag/analyzer-0.1.2-win.1) of Analyzer and its own standard library. The [build instructions](https://github.com/shardmods/blood-editor-tools/tree/main/windows) include source revisions and Wine tests. The official compiler stays separate. Windows needs system curl and tar. Linux and macOS continue to download upstream builds.
+- Windows x64 and Linux x64 (glibc 2.38+) use [community builds](https://github.com/shardmods/blood-editor-tools/releases/tag/analyzer-0.1.3-1) with two upstream fixes. Symbol lookups skip changed text when only an older snapshot is available, and Linux preserves literal backslashes in filenames. Apple Silicon uses the original upstream 0.1.3 build. [Build instructions and tests](https://github.com/shardmods/blood-editor-tools/tree/main/windows).
 
 For a local server, set `BLOOD_SHARIFHSN_LSP` to an absolute executable path. It overrides the toggle. Unset it and restart to resume normal selection. Leave `BLOOD_EXECUTABLE` pointing to official Blood.
 
@@ -21,17 +21,7 @@ On startup, Editor Tools briefly launches the selected server without opening a 
 
 ### Build the tested fork
 
-With official Blood 0.0.19 on PATH, use a separate checkout. On Linux, run these commands from a new parent directory.
-
-```sh
-git clone https://github.com/sharifhsn/blood.git blood-fork-src
-cd blood-fork-src
-git checkout --detach eb51787992f2a3802b2a2dc2713df56bf545bb61
-blood build --dev blood.drive.main -o "$PWD/blood-fork"
-export BLOOD_SHARIFHSN_LSP="$PWD/blood-fork"
-```
-
-Keep the checkout and launch the editor from that environment. To compare the two modes from the Blood Editor Tools checkout, run `python3 build.py` followed by `python3 compare_servers.py "$BLOOD_SHARIFHSN_LSP"`.
+For the exact Windows and Linux builds, follow the [pinned build instructions](windows). To build upstream Analyzer without the two backports, use [Analyzer 0.1.3](https://github.com/sharifhsn/blood-analyzer/tree/v0.1.3). Set `BLOOD_SHARIFHSN_LSP` to the absolute path of your server and run `python3 compare_servers.py` with official Blood on PATH.
 
 ## Workspace editing
 
@@ -57,7 +47,7 @@ Open a trusted workspace root. File watching covers existing scanned folders. Th
 
 ## Development
 
-Use Node 22 and Python 3. Build the standalone server with `python3 build.py`, run `node --test tests/*.cjs`, and launch with `node tools.cjs` over stdio. To test against Blood 0.0.19 on Linux, put Blood and GDB on PATH and run `python3 integration.py tools.cjs --debug`.
+Use Node 22 and Python 3. Build the standalone server with `python3 build.py`, run `node --test tests/*.cjs`, and launch with `node tools.cjs` over stdio. To test against Blood 0.0.22 on Linux, put Blood and GDB on PATH and run `python3 integration.py tools.cjs --debug`.
 
 With the editor repositories checked out as siblings, run `python3 build.py zed jetbrains sublime` to regenerate the bundled servers and tests. Zed embeds the server and provides its own tasks. JetBrains and Sublime use the included task adapter. Commit the generated changes in each extension.
 

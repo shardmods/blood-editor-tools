@@ -46,8 +46,26 @@ if (
     path.join(path.dirname(require.resolve("../tools.cjs")), "downloads.cjs"),
   )
 ) {
-  const { release, verify, install, ready } = require("../downloads.cjs");
+  const { release, verify, install, ready, compilerVersion } = require("../downloads.cjs");
   const { summarize } = require("../hints.cjs");
+  test("Analyzer, compiler and cache versions stay paired", () => {
+    assert.equal(compilerVersion, "0.0.22");
+    for (const platform of ["linux-x64", "win32-x64", "darwin-arm64"]) {
+      const spec = release(platform);
+      const official = release(platform, true);
+      assert.ok(official.url.includes("/v0.0.22/"));
+      assert.ok(official.dir.includes(compilerVersion));
+      assert.ok(spec.dir.includes("0.1.3"));
+      assert.match(spec.hash, /^[0-9a-f]{64}$/);
+      assert.match(official.hash, /^[0-9a-f]{64}$/);
+      if (platform === "darwin-arm64") {
+        assert.ok(spec.url.includes("sharifhsn/blood-analyzer/releases/download/v0.1.3/"));
+      } else {
+        assert.ok(spec.url.includes("shardmods/blood-editor-tools/releases/download/analyzer-0.1.3-1/"));
+        assert.ok(spec.dir.endsWith("0.1.3-1"));
+      }
+    }
+  });
   test("release selection, hashes, offline caching and incomplete installs", (t) => {
     const win = release("win32-x64");
     assert.equal(win.binary, "blood-analyzer.exe");

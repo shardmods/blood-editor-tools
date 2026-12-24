@@ -6,27 +6,28 @@ const { createHash } = require("node:crypto");
 const base = path.join(require("node:os").homedir(), ".cache", "blood-editors");
 
 // Update the server, its matching store and the trusted release hashes together.
-const analyzerVersion = "0.1.2";
-const compilerVersion = "0.0.21";
+const analyzerVersion = "0.1.3";
+const compilerVersion = "0.0.22";
+const community = `https://github.com/shardmods/blood-editor-tools/releases/download/analyzer-${analyzerVersion}-1`;
 const hashes = {
   "linux-x64":
-    "14aeea40e2040a0741f7e5288efc8451e8e5171ca24565f316b732998870d4ac",
+    "7acd13d805d9529f405efb500dd96134362711606e500fbe353e618bab53b092",
   "darwin-arm64":
-    "ece561cba7e403962b794c18a97057dcc3b27828a582c0c42405b3f896956fab",
+    "bca7352688d8a68ed227aba09963451ade3356544113f7fca957f6e8d8097b58",
 };
 function release(platform, official = false) {
   if (!official && platform === "win32-x64")
     return {
-      url: "https://github.com/shardmods/blood-editor-tools/releases/download/analyzer-0.1.2-win.1/blood-analyzer-win32-x64.zip",
-      hash: "7fe3e7e5bfac71a679ae5cf7720984e3161861e7a789842255ac443a7bdb6519",
-      dir: path.join(base, "analyzer", "win64-0.1.2-1"),
+      url: `${community}/blood-analyzer-win32-x64.zip`,
+      hash: "d81071901ba6873f6d6109889b024bab5ba13ee29da0a8898cbb07a2945d446d",
+      dir: path.join(base, "analyzer", `win64-${analyzerVersion}-1`),
       binary: "blood-analyzer.exe",
       store: "std-store/sysroot.k2",
     };
   if (official && platform === "win32-x64")
     return {
       url: `https://github.com/anomalyco/blood/releases/download/v${compilerVersion}/blood-${compilerVersion}-windows-x86_64.zip`,
-      hash: "14a9f40f751ad9c623b910f37febeb1b6077b25432b237b0650890751e27f664",
+      hash: "52292dd17861f8f33edab7b8f395e52487d184c5da01c6e2392d2cb2132cfbff",
       dir: path.join(base, "windows", compilerVersion),
       binary: "bin/blood.exe",
       store: "share/blood/std-store/sysroot.k2",
@@ -35,15 +36,15 @@ function release(platform, official = false) {
     const asset = {
       "linux-x64": [
         "linux-x86_64",
-        "d04da5052614a835d88a8b8f8e6a49d1a0351bdb8d20b0428f71d397247ab53c",
+        "f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b",
       ],
       "linux-arm64": [
         "linux-arm64",
-        "6b64e1616218c160e4d42788cf559bff881f454b457e60e7df96f60ffa298870",
+        "2a40114ff137097ea3910351f8859762712af567d5d4387ccf92ed15071da468",
       ],
       "darwin-arm64": [
         "macos-arm64",
-        "6e9ab48ee402bbec2d22ac5fcf414ab01d2fe5faec5a52c6204df1d299245f5a",
+        "c25990eff1787df0a1be04a66173f5f46c32d0c9c90766ec3b28a70d6f17d5c4",
       ],
     }[platform];
     if (!asset) return null;
@@ -55,11 +56,14 @@ function release(platform, official = false) {
       store: "std-store/sysroot.k2",
     };
   }
-  if (!hashes[platform]) return null;
+  if (!Object.hasOwn(hashes, platform)) return null;
+  const patched = platform === "linux-x64";
   return {
-    url: `https://github.com/sharifhsn/blood-analyzer/releases/download/v${analyzerVersion}/blood-analyzer-${platform}.tar.gz`,
+    url: patched
+      ? `${community}/blood-analyzer-linux-x64.tar.gz`
+      : `https://github.com/sharifhsn/blood-analyzer/releases/download/v${analyzerVersion}/blood-analyzer-${platform}.tar.gz`,
     hash: hashes[platform],
-    dir: path.join(base, "analyzer", platform, analyzerVersion),
+    dir: path.join(base, "analyzer", platform, patched ? analyzerVersion + "-1" : analyzerVersion),
     binary: "blood-analyzer",
     store: "std-store/sysroot.k2",
   };
