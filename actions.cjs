@@ -129,7 +129,15 @@ async function execute(params, docs, root, choose, notify) {
   )
     throw new Error("Open the Blood workspace root first.");
   const target = "./" + relative;
-  const bin = compiler();
+  let bin = compiler();
+  // Analyzer ships its own store, never use that compiler for user tasks.
+  if (
+    !bin &&
+    (process.argv[2] === "--analyzer" || process.env.BLOOD_ANALYZER === "1")
+  ) {
+    const { install, release } = require("./downloads.cjs");
+    bin = install(release(process.platform + "-" + process.arch, true));
+  }
   if (!bin)
     throw new Error(
       "Blood is unavailable. Check BLOOD_EXECUTABLE or restart after installation.",

@@ -90,6 +90,22 @@ if (
       return res.stdout.trim();
     }
     assert.equal(run(""), normal + " lsp");
+    const fallback = spawnSync(
+      process.execPath,
+      [require.resolve("../compiler.cjs"), "--analyzer"],
+      {
+        env: {
+          ...process.env,
+          HOME: dir,
+          BLOOD_OFFLINE: "1",
+          BLOOD_EXECUTABLE: normal,
+          BLOOD_SHARIFHSN_LSP: "",
+        },
+        encoding: "utf8",
+      },
+    );
+    assert.equal(fallback.stdout.trim(), normal + " lsp");
+    assert.match(fallback.stderr, /Using official Blood/);
     assert.equal(run(fork), fork + " lsp");
     assert.equal(run(fork, "lsp"), fork + " lsp");
     for (const arg of ["build", "test", "run", "check", "--version"])

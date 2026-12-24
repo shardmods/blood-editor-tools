@@ -50,7 +50,7 @@ class Server:
 
 
 def compare(root, env, launcher, tools):
-    fork = SWITCH in env
+    fork = SWITCH in env or env.get("BLOOD_ANALYZER") == "1" or "--analyzer" in launcher
     source = root / "example/main.blood"
     text = """namespace example
 priv fn twice(value: u8) -> u8 { value + value }
@@ -87,8 +87,26 @@ pub fn main() -> u8 {
             param = dict(textDocument=doc,position=dict(line=1,character=36))
             edits = native.send("textDocument/rename",dict(**param,newName="amount"))
             assert len(edits["changes"][doc["uri"]]) == 3, edits
+        if "--analyzer" in launcher or env.get("BLOOD_ANALYZER") == "1":
+            ownership = """namespace example
+pub struct Inbox { pub messages: Vec<str>, pub reads: u64 }
+
+pub fn mark(mut inbox: Inbox) {
+    inbox.reads += 1
+}
+
+pub fn peek(inbox: Inbox) -> Option<view str> from { inbox } {
+    inbox.messages.get_view(0)
+}
+pub fn main() -> u8 { 0 }
+"""
+            native.send("textDocument/didChange",dict(textDocument=dict(**doc,version=2),contentChanges=[dict(text=ownership)]),True)
+            info = native.send("textDocument/inlayHint",dict(textDocument=doc,range=dict(start=dict(line=0,character=0),end=dict(line=11,character=0))))
+            labels = " ".join(i["label"] for i in info)
+            assert "may change inbox.reads" in labels and "may borrow inbox" in labels, info
+            print("ownership OK", flush=True)
         updated = text.replace("twice(2)", "twi")
-        owner.send("textDocument/didChange",dict(textDocument=dict(**doc, version=2),contentChanges=[dict(text=updated)]),True)
+        owner.send("textDocument/didChange",dict(textDocument=dict(**doc, version=3),contentChanges=[dict(text=updated)]),True)
         items = owner.send("textDocument/completion",dict(textDocument=doc,position=dict(line=3,character=19)))
         if isinstance(items,dict):
             items = items["items"]
@@ -100,7 +118,7 @@ pub fn main() -> u8 {
 
 
 if __name__ == "__main__":
-    path = Path(sys.argv[1]).resolve(strict=True)
+    path = Path(sys.argv[1]).resolve(strict=True) if len(sys.argv)>1 else None
     for selected in (False, True):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
@@ -109,6 +127,10 @@ if __name__ == "__main__":
             (root/"example/package.blood").write_text('Package { name: "example", entry: "example.main" }\n')
             env = dict(os.environ)
             env.pop(SWITCH,None)
+            env.pop("BLOOD_ANALYZER", None)
             if selected:
-                env[SWITCH] = str(path)
+                if path:
+                    env[SWITCH] = str(path)
+                else:
+                    env["BLOOD_ANALYZER"] = "1"
             compare(root,env,["node",BASE/"compiler.cjs"],["node",BASE/"tools.cjs"])

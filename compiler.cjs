@@ -3,6 +3,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { homedir } = require("node:os");
 const { spawn, spawnSync } = require("node:child_process");
+const downloads = require("./downloads.cjs");
+const platform = process.platform + "-" + process.arch;
+const official = downloads.release(platform, true);
+const analyzer = downloads.release(platform);
+const optedIn = () =>
+  process.env.BLOOD_ANALYZER === "1" || process.argv[2] === "--analyzer";
+let warning, managedAnalyzer;
 const home = homedir();
 const exe = process.platform === "win32" ? "blood.exe" : "blood";
 const managed = path.join(home, ".blood", "toolchains");
@@ -20,13 +27,16 @@ function versions(base = managed) {
   if (!fs.existsSync(base)) return [];
   return fs
     .readdirSync(base)
-    .filter((v) => /^v\d+\.\d+\.\d+$/.test(v) && executable(path.join(base, v, exe)))
+    .filter(
+      (v) => /^v\d+\.\d+\.\d+$/.test(v) && executable(path.join(base, v, exe)),
+    )
     .sort((a, b) => b.localeCompare(a, "en", { numeric: true }))
     .map((v) => v.slice(1));
 }
 function compiler() {
   const env = process.env;
-  if (env.BLOOD_EXECUTABLE) return env.BLOOD_EXECUTABLE.replace(/^~\//, home + "/");
+  if (env.BLOOD_EXECUTABLE)
+    return env.BLOOD_EXECUTABLE.replace(/^~\//, home + "/");
   const dirs = [
     ...(env.PATH || "").split(path.delimiter).filter(path.isAbsolute),
     path.join(env.BLOOD_HOME || path.join(home, ".blood"), "bin"),
@@ -38,23 +48,50 @@ function compiler() {
     const file = path.join(dir, exe);
     if (executable(file)) return file;
   }
+  if (process.platform === "win32")
+    return official && downloads.ready(official);
   const base = path.join(cache, "toolchains");
   const version = versions(base)[0];
   return version ? path.join(base, "v" + version, exe) : null;
 }
-// An explicit local binary can replace the editor server only. Never
-// install a fork, select it via PATH, or use it for tasks/toolchains.
 function forkServer() {
+  warning = undefined;
+  managedAnalyzer = false;
   const file = process.env.BLOOD_SHARIFHSN_LSP;
-  if (!file) return null;
-  if (path.isAbsolute(file) && executable(file)) return file;
-  console.error("Ignoring BLOOD_SHARIFHSN_LSP: expected an absolute executable path.");
-  return null;
+  if (file && path.isAbsolute(file) && executable(file)) return file;
+  if (!optedIn()) return null;
+  try {
+    const bin = downloads.install(analyzer);
+    const probe = spawnSync(bin, ["--version"], {
+      timeout: 5000,
+      windowsHide: true,
+    });
+    if (probe.status !== 0) throw Error("Analyzer could not start");
+    managedAnalyzer = true;
+    return bin;
+  } catch (e) {
+    warning = "Blood Analyzer unavailable. Using official Blood. " + e.message;
+    console.error(warning);
+    return null;
+  }
+}
+function status() {
+  return {
+    warning,
+    version: managedAnalyzer ? downloads.compilerVersion : null,
+  };
 }
 function native() {
   const args = process.argv.slice(2);
+  if (args[0] === "--analyzer") args.shift();
   const server = !args.length || (args.length === 1 && args[0] === "lsp");
-  let bin = (server && forkServer()) || compiler();
+  const fork = server && forkServer();
+  let bin = fork || compiler();
+  if (
+    !bin &&
+    (process.platform === "win32" || typeof require.main === "undefined")
+  )
+    bin = downloads.install(official);
   if (
     !bin &&
     ["linux", "darwin"].includes(process.platform) &&
@@ -78,13 +115,20 @@ function native() {
       { stdio: ["ignore", 2, 2], timeout: 240000 },
     );
     if (result.status !== 0)
-      throw new Error("Blood install failed. Set BLOOD_EXECUTABLE to a local compiler.");
+      throw new Error(
+        "Blood install failed. Set BLOOD_EXECUTABLE to a local compiler.",
+      );
     bin = compiler();
   }
   if (!bin) throw new Error("Install Blood or set BLOOD_EXECUTABLE");
-  const child = spawn(bin, args.length ? args : ["lsp"], { stdio: "inherit" });
-  for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => child.kill(signal));
-  child.on("exit", (code) => process.exit(code ?? 1));
+  const hints = managedAnalyzer && process.env.BLOOD_OWNERSHIP_HINTS !== "0";
+  const child = spawn(bin, args.length ? args : ["lsp"], {
+    stdio: hints ? ["pipe", "pipe", "inherit"] : "inherit",
+  });
+  if (hints) require("./hints.cjs").bridge(child);
+  for (const signal of ["SIGINT", "SIGTERM"])
+    process.on(signal, () => child.kill(signal));
+  child.on("close", (code) => process.exit(code ?? 1));
 }
-if (require.main === module) native();
-module.exports = { compiler, versions, forkServer };
+if (require.main === module || typeof require.main === "undefined") native();
+module.exports = { compiler, versions, forkServer, status };

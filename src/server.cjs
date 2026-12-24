@@ -273,11 +273,87 @@ function disk(uri) {
       symbolsByName = null;
       return;
     }
-    update(uri, fs.readFileSync(file, "utf8"), false);
+    const text = fs.readFileSync(file, "utf8");
+    if (files.get(uri)?.source !== text) update(uri, text, false);
   } catch {
     index.delete(uri);
     files.delete(uri);
     symbolsByName = null;
+  }
+}
+let indexing;
+function ensureIndex(method) {
+  if (
+    root &&
+    /^(workspace\/symbol|callHierarchy\/.*|textDocument\/(completion|signatureHelp|references|implementation|typeDefinition|prepareCallHierarchy|inlayHint|codeAction|rename|prepareRename))$/.test(
+      method,
+    )
+  )
+    return (indexing ??= workspace(root).catch((e) =>
+      console.error(e.message),
+    ));
+}
+function fuzzySymbols(query) {
+  const needle = query.trim().toLowerCase();
+  if (!needle || needle.length > 128) return [];
+  const matches = [];
+  for (const file of files.values()) {
+    for (const d of file.declarations) {
+      const name = d.name.toLowerCase();
+      // Native workspace symbols already cover literal substring matches.
+      if (name.includes(needle)) continue;
+      let i = 0,
+        cost = 0;
+      for (const c of needle) {
+        const at = name.indexOf(c, i);
+        if (at < 0) {
+          i = -1;
+          break;
+        }
+        cost += (at - i) * (i === 0 ? 4 : 1);
+        i = at + 1;
+      }
+      if (i !== -1)
+        matches.push({
+          cost,
+          symbol: {
+            name: d.name,
+            containerName: d.ns,
+            kind:
+              { fn: 12, struct: 23, enum: 10, trait: 11, const: 14 }[d.kind] ||
+              5,
+            location: { uri: d.uri, range: d.range },
+          },
+        });
+    }
+  }
+  return matches
+    .sort(
+      (a, b) => a.cost - b.cost || a.symbol.name.localeCompare(b.symbol.name),
+    )
+    .slice(0, 100)
+    .map((m) => m.symbol);
+}
+function pinWarning(uri, version) {
+  if (!version || !uri?.startsWith("file:")) return;
+  for (const name of ["workspace.blood", "package.blood"]) {
+    try {
+      const file = path.join(fileURLToPath(uri), name);
+      if (fs.statSync(file).size > 524288) continue;
+      const text = fs.readFileSync(file, "utf8");
+      const match = /\btoolchain\s*:\s*"v?(\d+\.\d+\.\d+)"/.exec(
+        text.replace(/\/\/[^\n]*/g, ""),
+      );
+      if (match && match[1] !== version)
+        return (
+          "Blood Analyzer targets Blood " +
+          version +
+          ". This project pins " +
+          match[1] +
+          ". Diagnostics may differ from builds."
+        );
+      return;
+    } catch {}
   }
 }
 async function workspace(root) {
@@ -381,7 +457,9 @@ function loadLibrary() {
     try {
       const file = path.join(
         path.dirname(fs.realpathSync(bin)),
-        "share/skill/std.sig",
+        bin.endsWith("blood.exe")
+          ? "../share/blood/skill/std.sig"
+          : "share/skill/std.sig",
       );
       const stat = fs.statSync(file);
       if (stat.isFile() && stat.size < 4 * 1024 * 1024) {
@@ -587,6 +665,7 @@ function handle(method, p = {}) {
     return null;
   }
   if (method === "initialize") {
+    indexing = undefined;
     root = p.rootUri || p.workspaceFolders?.[0]?.uri;
     snippets =
       !!p.capabilities?.textDocument?.completion?.completionItem
@@ -594,8 +673,8 @@ function handle(method, p = {}) {
     const native = forkCapabilities();
     forkLint = Boolean(
       native.referencesProvider &&
-        native.completionProvider &&
-        native.inlayHintProvider,
+      native.completionProvider &&
+      native.inlayHintProvider,
     );
     forkFixes = Boolean(native.codeActionProvider);
     const response = {
@@ -605,6 +684,7 @@ function handle(method, p = {}) {
           legend: { tokenTypes: legend, tokenModifiers: ["declaration"] },
           full: true,
         },
+        workspaceSymbolProvider: true,
         referencesProvider: true,
         documentHighlightProvider: true,
         renameProvider: { prepareProvider: true },
@@ -651,9 +731,16 @@ function handle(method, p = {}) {
   }
   if (method === "initialized") {
     loadLibrary();
-    if (root) workspace(root).catch(() => {});
+    const state = status();
+    const warning = state.warning || pinWarning(root, state.version);
+    if (warning)
+      sendMessage?.({
+        method: "window/showMessage",
+        params: { type: 2, message: warning },
+      });
     return;
   }
+  if (method === "workspace/symbol") return fuzzySymbols(p.query || "");
   if (method === "workspace/didChangeWatchedFiles") {
     for (const f of p.changes) if (f.uri.endsWith(".blood")) disk(f.uri);
     return;
@@ -860,6 +947,8 @@ function serve() {
     if (!method) return;
     if (method === "exit") process.exit(0);
     try {
+      const scan = ensureIndex(method);
+      if (scan) await scan;
       const result =
         method === "workspace/executeCommand" &&
         params.command === "blood.debug"
@@ -911,5 +1000,7 @@ module.exports = {
   handle,
   position,
   workspace,
+  pinWarning,
+  ensureIndex,
   readLibrary,
 };
